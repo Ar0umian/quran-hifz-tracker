@@ -450,21 +450,38 @@ function project(until){
   while(d<=until&&guard++<1500){const t=taskFor(S,d);out[d]=t;advance(S,t);d=addDays(d,1);}
   return out;
 }
-function missedDays(){
-  const out=[],t=todayStr(); let d=state.settings.startDate,g=0;
-  while(d<t&&g++<1500){if(kind(d)==='work'&&!(state.days[d]&&state.days[d].done)) out.push(d);d=addDays(d,1);}
+function missedDays() {
+  const out = [], t = todayStr();
+  let d = state.settings.startDate, g = 0;
+  const clearedUntil = state.clearedMissedUntil || null;
+
+  while (d < t && g++ < 1500) {
+    const isCleared = clearedUntil && d <= clearedUntil;
+    if (kind(d) === 'work' && !(state.days[d] && state.days[d].done) && !isCleared) {
+      out.push(d);
+    }
+    d = addDays(d, 1);
+  }
   return out;
 }
-function dayInfo(date,proj){
-  const t0=todayStr(),k=kind(date),rec=state.days[date],isToday=date===t0; let status;
-  if(rec&&rec.done) status='done';
-  else if(date<state.settings.startDate) status='none';
-  else if(k==='fri') status='fri';
-  else if(k==='sat') status='sat';
-  else if(date<t0) status='late';
-  else if(isToday) status='today';
-  else status='future';
-  return {date,kind:k,status,isToday,rec,task:(proj&&proj[date])||null};
+
+function dayInfo(date, proj) {
+  const t0 = todayStr(), k = kind(date), rec = state.days[date], isToday = date === t0;
+  const clearedUntil = state.clearedMissedUntil || null;
+  let status;
+
+  if (rec && rec.done) status = 'done';
+  else if (date < state.settings.startDate) status = 'none';
+  else if (k === 'fri') status = 'fri';
+  else if (k === 'sat') status = 'sat';
+  else if (date < t0) {
+    // إذا تم تصفير التأخير بتأكيد المهام، لا يُعلَّم كمتأخر مزعج
+    status = (clearedUntil && date <= clearedUntil) ? 'none' : 'late';
+  }
+  else if (isToday) status = 'today';
+  else status = 'future';
+
+  return { date, kind: k, status, isToday, rec, task: (proj && proj[date]) || null };
 }
 
 /* ---------- التأكيد والتراجع والتعويض ---------- */
@@ -482,10 +499,12 @@ function confirmDay(date,opts){
   state.days[date]=rec; save(); return true;
 }
 /* التعويض: يُنجَز عمل يوم إضافي الآن ويُسجَّل على أقدم يوم فائت */
-function makeupDay(){
-  const m=missedDays(); if(!m.length) return null;
-  return confirmDay(m[0],{makeup:true})?m[0]:null;
+function makeupDay() {
+  const m = missedDays();
+  if (!m.length) return null;
+  return confirmDay(m[0], { makeup: true }) ? m[0] : null;
 }
+
 function undoLast(){
   const ds=Object.keys(state.days).filter(d=>state.days[d]&&state.days[d].done);
   if(!ds.length) return null;
@@ -682,32 +701,42 @@ function showView(v){
 }
 
 /* ---------- ربط أحداث لوحة اليوم ---------- */
-function bindToday(){
-  $$('#tabs button').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
+function bindToday() {
+  $$('#tabs button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
 
   /* زر التراجع (يُنشأ هنا ويُضاف بجانب زر التعويض) */
-  if(!$('#undoBtn')){
-    const u=document.createElement('button');
-    u.id='undoBtn'; u.className='btn warn'; u.textContent='↩️ تراجع عن آخر تأكيد';
+  if (!$('#undoBtn')) {
+    const u = document.createElement('button');
+    u.id = 'undoBtn';
+    u.className = 'btn warn';
+    u.textContent = '↩️ تراجع عن آخر تأكيد';
     $('#makeupBtn').parentNode.appendChild(u);
   }
 
-  $('#confirmBtn').addEventListener('click',()=>{
-    const t=todayStr();
-    if(confirmDay(t)){toast('تم تأكيد مهام اليوم ✅');}
+  $('#confirmBtn').addEventListener('click', () => {
+    const t = todayStr();
+    if (confirmDay(t)) {
+      // تصفير أي أيام فائتة سابقة بعد تأكيد مهام اليوم
+      state.clearedMissedUntil = t;
+      if (typeof saveState === 'function') saveState();
+      toast('تم تأكيد مهام اليوم ✅');
+    }
     renderAll();
   });
-  $('#makeupBtn').addEventListener('click',()=>{
-    const m=missedDays(); if(!m.length) return;
-    if(!confirm('سيُنجَز عمل يوم إضافي الآن ويُسجَّل على: '+fmtAr(m[0])+'\nهل أنتِ متأكدة؟')) return;
-    const d=makeupDay();
-    toast(d?('تم تعويض '+fmtAr(d)):'تعذّر التعويض');
+
+  $('#makeupBtn').addEventListener('click', () => {
+    const m = missedDays();
+    if (!m.length) return;
+    if (!confirm('سيُنجَز عمل يوم إضافي الآن ويُسجَّل على: ' + fmtAr(m[0]) + '\nهل أنتِ متأكدة؟')) return;
+    const d = makeupDay();
+    toast(d ? ('تم تعويض ' + fmtAr(d)) : 'تعذّر التعويض');
     renderAll();
   });
-  $('#undoBtn').addEventListener('click',()=>{
-    if(!confirm('سيتم التراجع عن آخر تأكيد مسجّل، هل أنتِ متأكدة؟')) return;
-    const d=undoLast();
-    toast(d?('تم التراجع عن '+fmtAr(d)):'لا يوجد ما يُتراجع عنه');
+
+  $('#undoBtn').addEventListener('click', () => {
+    if (!confirm('سيتم التراجع عن آخر تأكيد مسجّل، هل أنتِ متأكدة؟')) return;
+    const d = undoLast();
+    toast(d ? ('تم التراجع عن ' + fmtAr(d)) : 'لا يوجد ما يُتراجع عنه');
     renderAll();
   });
 
