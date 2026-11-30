@@ -450,6 +450,7 @@ function project(until){
   while(d<=until&&guard++<1500){const t=taskFor(S,d);out[d]=t;advance(S,t);d=addDays(d,1);}
   return out;
 }
+
 function missedDays() {
   const out = [], t = todayStr();
   let d = state.settings.startDate, g = 0;
@@ -467,17 +468,13 @@ function missedDays() {
 
 function dayInfo(date, proj) {
   const t0 = todayStr(), k = kind(date), rec = state.days[date], isToday = date === t0;
-  const clearedUntil = state.clearedMissedUntil || null;
   let status;
 
   if (rec && rec.done) status = 'done';
   else if (date < state.settings.startDate) status = 'none';
   else if (k === 'fri') status = 'fri';
   else if (k === 'sat') status = 'sat';
-  else if (date < t0) {
-    // إذا تم تصفير التأخير بتأكيد المهام، لا يُعلَّم كمتأخر مزعج
-    status = (clearedUntil && date <= clearedUntil) ? 'none' : 'late';
-  }
+  else if (date < t0) status = 'late'; // يبقى يظهر كـ ⏳ مؤجّل كذكرى في التقويم
   else if (isToday) status = 'today';
   else status = 'future';
 
